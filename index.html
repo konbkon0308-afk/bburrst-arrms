@@ -83,11 +83,19 @@
       .panel .note{ color:var(--ink-soft); text-align:left; }
 
       /* ---------- character grid ---------- */
-      .char-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:10px; }
+      /* The grid scrolls internally: all 24 cards stay reachable and tappable
+         even on short landscape screens where the full list can't fit. */
+      .char-grid{
+        display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:10px;
+        max-height:min(56vh, 500px); max-height:min(56dvh, 500px);
+        overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+        touch-action:pan-y; padding:6px; scrollbar-width:thin;
+      }
       .char-card{
         background:#fff; border:3px solid var(--line); border-radius:14px; padding:6px 4px 8px;
         cursor:pointer; text-align:center; color:var(--ink); font-weight:800;
         transition:transform .08s, border-color .1s, box-shadow .1s; min-height:44px;
+        touch-action:manipulation; position:relative;
       }
       .char-card canvas{ display:block; margin:0 auto; width:64px; height:64px; }
       .char-card .cname{ font-size:12.5px; line-height:1.25; display:block; min-height:2.4em; }
@@ -125,12 +133,22 @@
       }
 
       /* ---------- battle ---------- */
-      #battleWrap{ position:relative; width:100%; max-width:1024px; margin:6px auto 0; }
+      body.playing #app{ padding-top:6px; padding-bottom:8px; }
+      #battleWrap{
+        position:relative; margin:6px auto 0; aspect-ratio:16/9;
+        /* Fit the WHOLE stage (main platform, floats, every fighter) inside
+           the viewport in both orientations: width is capped by the space
+           left after the top bar + note, so the canvas never runs off the
+           bottom of a landscape phone again (that hid the main platform,
+           the fighters and the touch controls). */
+        width:min(1024px, 100%, calc((100vh - 128px) * 16 / 9));
+        width:min(1024px, 100%, calc((100dvh - 128px) * 16 / 9));
+      }
       #game{
-        width:100%; height:auto; display:block; border-radius:14px; background:#87b5e8;
+        width:100%; height:100%; display:block; border-radius:14px; background:#87b5e8;
         border:3px solid #0c1220; box-shadow:0 14px 34px rgba(0,0,0,.5); touch-action:none;
       }
-      #hud{ position:absolute; left:0; right:0; top:8px; display:flex; justify-content:center; gap:8px; pointer-events:none; padding:0 8px; flex-wrap:wrap; }
+      #hud{ position:absolute; left:0; right:0; top:46px; display:flex; justify-content:center; gap:8px; pointer-events:none; padding:0 8px; flex-wrap:wrap; }
       .hud-chip{
         background:rgba(10,16,32,.78); border:2px solid rgba(255,255,255,.25); border-radius:12px;
         padding:4px 10px 6px; min-width:104px; text-align:center; color:#fff;
@@ -145,16 +163,29 @@
       .hbar{ height:7px; background:rgba(255,255,255,.18); border-radius:4px; margin:3px 2px 2px; overflow:hidden; }
       .hbar i{ display:block; height:100%; background:#57e389; border-radius:4px; transition:width .18s; }
       #rotateHint{
-        position:absolute; top:118px; left:50%; transform:translateX(-50%); z-index:4;
+        position:absolute; top:auto; bottom:-42px; left:50%; transform:translateX(-50%); z-index:4;
         background:rgba(10,16,32,.8); color:#ffd9a8; font-weight:800; font-size:13.5px;
         padding:6px 16px; border-radius:999px; border:2px solid rgba(255,217,168,.5);
         pointer-events:none; display:none; white-space:nowrap;
       }
-      @media (orientation:portrait){ body.playing #rotateHint{ display:block; } }
+      @media (orientation:portrait){
+        body.playing #rotateHint{ display:block; }
+        /* keep the hint (hanging below the stage) clear of the controls note */
+        #scr-battle .note{ margin-top:52px !important; }
+      }
       #timerChip{
-        position:absolute; top:8px; left:50%; transform:translateX(-50%); margin-top:52px;
+        position:absolute; top:6px; left:50%; transform:translateX(-50%);
         background:rgba(10,16,32,.78); color:#fff; font-weight:800; font-size:17px;
-        padding:3px 16px; border-radius:999px; border:2px solid rgba(255,255,255,.25); pointer-events:none;
+        padding:3px 16px; border-radius:999px; border:2px solid rgba(255,255,255,.25); pointer-events:none; z-index:3;
+      }
+      /* short landscape screens: shrink the HUD chips so they cover less stage */
+      @media (max-height:480px){
+        #hud{ top:40px; }
+        .hud-chip{ min-width:80px; padding:2px 7px 4px; }
+        .hud-chip .hn{ font-size:10px; max-width:104px; }
+        .hud-chip .hp{ font-size:17px; }
+        .hud-chip .hs{ font-size:10px; }
+        #timerChip{ font-size:14px; padding:2px 12px; }
       }
       #countOverlay{
         position:absolute; inset:0; display:none; align-items:center; justify-content:center;
@@ -205,7 +236,7 @@
       <!-- ============ TITLE ============ -->
       <section id="scr-title" class="screen active">
         <div class="ver-sub">＼ みんなで乱闘 ／</div>
-        <div class="ver-banner">バージョン 4</div>
+        <div class="ver-banner">バージョン 5</div>
         <h1 class="game-title">BBURRST ARRMS</h1>
         <p class="tagline">体力を削って、吹っ飛ばして、場外へ落とせ！ 身内24人の大乱闘</p>
         <div class="menu-col">
@@ -234,8 +265,9 @@
         <button class="backlink" data-back>← もどる</button>
         <div class="panel">
           <h2>🥊 ひとりで乱闘</h2>
-          <p style="margin-top:0">自分のキャラをえらんでね（タップで選択）</p>
+          <p style="margin-top:0">自分のキャラをえらんでね（タップで選択・一覧はスクロールできるよ）</p>
           <div class="char-grid" id="soloGrid"></div>
+          <div id="soloSelName" style="margin-top:10px; font-weight:800; color:var(--coral-d); font-size:16px">選択中：猫の三郎</div>
         </div>
         <div class="panel">
           <div class="row" style="margin-bottom:12px">
@@ -278,7 +310,7 @@
             <span class="status-chip" id="lobbyState">相手を待っているよ…</span>
             <button class="btn ghost" id="btnResend" style="min-height:44px">🔁 再送する</button>
           </div>
-          <p style="margin:6px 0 4px">自分のキャラをえらんでね</p>
+          <p style="margin:6px 0 4px">自分のキャラをえらんでね（一覧はスクロールできるよ）</p>
           <div class="char-grid" id="netGrid"></div>
           <div class="row" style="margin-top:14px">
             <div style="flex:1; font-weight:800" id="lobbyChars">自分：— ／ 相手：—</div>
@@ -304,7 +336,7 @@
           <button class="btn ghost" id="btnQuit" style="min-height:44px; padding:8px 16px">✖ やめる</button>
           <span class="status-chip" id="battleMode">ソロ</span>
           <span class="status-chip warn" id="netState" style="display:none">接続中</span>
-          <span style="font-weight:800; color:#ffd9a8">バージョン 4</span>
+          <span style="font-weight:800; color:#ffd9a8">バージョン 5</span>
         </div>
         <div id="battleWrap">
           <canvas id="game" width="1280" height="720"></canvas>
@@ -327,7 +359,7 @@
 
       <!-- ============ RESULT ============ -->
       <section id="scr-result" class="screen">
-        <div class="ver-banner" style="font-size:clamp(20px,4.5vw,30px)">バージョン 4</div>
+        <div class="ver-banner" style="font-size:clamp(20px,4.5vw,30px)">バージョン 5</div>
         <div class="panel">
           <p style="text-align:center; margin:0; font-weight:800; color:var(--ink-soft)">🏆 勝者</p>
           <div class="winner-name" id="resWinner">—</div>
@@ -351,7 +383,7 @@
 /* ================================================================
    BBURRST ARRMS v1 — Smash-style platform fighter
    ================================================================ */
-const VER = "4";
+const VER = "5";
 const $ = s => document.querySelector(s);
 const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
 const rand=(a,b)=>a+Math.random()*(b-a);
@@ -1315,8 +1347,12 @@ function buildGrid(el, onPick){
     const card=document.createElement("button"); card.className="char-card"; card.type="button";
     const cvs=document.createElement("canvas"); cvs.width=64; cvs.height=64;
     const g=cvs.getContext("2d");
-    g.fillStyle="#fdf6e3"; g.beginPath(); g.roundRect(0,0,64,64,10); g.fill();
-    drawChar(g, c, 32, 60, 0.66, 1, {state:"free", t:i*7});
+    /* One card's icon failing to draw must never abort the whole grid —
+       every character has to stay on screen and selectable. */
+    try{
+      g.fillStyle="#fdf6e3"; g.beginPath(); g.roundRect(0,0,64,64,10); g.fill();
+      drawChar(g, c, 32, 60, 0.66, 1, {state:"free", t:i*7});
+    }catch(e){}
     card.appendChild(cvs);
     const nm=document.createElement("span"); nm.className="cname"; nm.textContent=c.name; card.appendChild(nm);
     const sp=document.createElement("span"); sp.className="csp"; sp.textContent="必殺："+c.sp.name; card.appendChild(sp);
@@ -1335,7 +1371,10 @@ function markSel(el, idx, cls){
 
 /* ---- solo ---- */
 let soloChar=0, botCount=2, botLv=1;
-buildGrid($("#soloGrid"), i=>{ soloChar=i; markSel($("#soloGrid"), i, "sel"); });
+buildGrid($("#soloGrid"), i=>{
+  soloChar=i; markSel($("#soloGrid"), i, "sel");
+  $("#soloSelName").textContent="選択中："+CHARS[i].name;
+});
 markSel($("#soloGrid"), 0, "sel");
 function segInit(id, fn){
   const seg=$(id);
@@ -1349,6 +1388,13 @@ segInit("#segBotLv", v=>botLv=v);
 
 function beginBattle(mode){
   gameMode=mode; battleActive=true; resultsShown=false; endFrames=0; fsAttempt=0;
+  /* Make sure the touch stick + buttons are actually shown on touch
+     devices (the CSS also shows them via pointer:coarse, this is the
+     belt-and-braces path for webviews that report it oddly). */
+  try{
+    const coarse = (window.matchMedia && matchMedia("(pointer:coarse)").matches) || ("ontouchstart" in window);
+    $("#touchUI").classList.toggle("on", !!coarse);
+  }catch(e){}
   showScreen("scr-battle");
   $("#battleMode").textContent = mode==="solo" ? "ソロ乱闘" : (mode==="host" ? "オンライン（ホスト）" : "オンライン（ゲスト）");
   $("#netState").style.display = mode==="solo" ? "none":"inline-block";
