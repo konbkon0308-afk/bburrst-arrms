@@ -205,7 +205,7 @@
       <!-- ============ TITLE ============ -->
       <section id="scr-title" class="screen active">
         <div class="ver-sub">＼ みんなで乱闘 ／</div>
-        <div class="ver-banner">バージョン 3</div>
+        <div class="ver-banner">バージョン 4</div>
         <h1 class="game-title">BBURRST ARRMS</h1>
         <p class="tagline">体力を削って、吹っ飛ばして、場外へ落とせ！ 身内24人の大乱闘</p>
         <div class="menu-col">
@@ -304,7 +304,7 @@
           <button class="btn ghost" id="btnQuit" style="min-height:44px; padding:8px 16px">✖ やめる</button>
           <span class="status-chip" id="battleMode">ソロ</span>
           <span class="status-chip warn" id="netState" style="display:none">接続中</span>
-          <span style="font-weight:800; color:#ffd9a8">バージョン 3</span>
+          <span style="font-weight:800; color:#ffd9a8">バージョン 4</span>
         </div>
         <div id="battleWrap">
           <canvas id="game" width="1280" height="720"></canvas>
@@ -317,7 +317,7 @@
             <div class="tbtns">
               <div class="tbtn jmp" data-k="jump">ジャンプ</div>
               <div class="tbtn atk" data-k="atk">攻撃</div>
-              <div class="tbtn grd" data-k="guard">ガード</div>
+              <div class="tbtn grd" data-k="grd">ガード</div>
               <div class="tbtn sp" data-k="sp">必殺</div>
             </div>
           </div>
@@ -327,7 +327,7 @@
 
       <!-- ============ RESULT ============ -->
       <section id="scr-result" class="screen">
-        <div class="ver-banner" style="font-size:clamp(20px,4.5vw,30px)">バージョン 3</div>
+        <div class="ver-banner" style="font-size:clamp(20px,4.5vw,30px)">バージョン 4</div>
         <div class="panel">
           <p style="text-align:center; margin:0; font-weight:800; color:var(--ink-soft)">🏆 勝者</p>
           <div class="winner-name" id="resWinner">—</div>
@@ -351,7 +351,7 @@
 /* ================================================================
    BBURRST ARRMS v1 — Smash-style platform fighter
    ================================================================ */
-const VER = "3";
+const VER = "4";
 const $ = s => document.querySelector(s);
 const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
 const rand=(a,b)=>a+Math.random()*(b-a);
@@ -1237,8 +1237,17 @@ let battleActive=false, endFrames=0, resultsShown=false;
    so it is chained onto the fullscreen promise — calling it in the same
    tick as requestFullscreen() rejects and the lock never takes.
    All failures (desktop, iframe without permission, guest's non-gesture
-   start) are swallowed — the portrait hint chip covers those cases, and a
-   first tap on the battle screen retries (see below). */
+   start) are swallowed — the portrait hint chip covers those cases.
+   FREEZE FIX (v4): v3 fired requestFullscreen() synchronously inside the
+   battle-start tap AND re-fired it from a capture-phase pointerdown
+   listener on EVERY tap during the battle. On real phones — in-app
+   browsers and home-screen shortcuts, where fullscreen is refused or
+   half-supported — that storm of fullscreen + orientation calls right at
+   battle start wedged the view (the reported "freezes when I start a
+   battle"). Now the attempts are capped at two per battle: one deferred
+   until after the battle screen's first frame, and one on the first real
+   tap (for the online guest, whose start arrives by network message).
+   Nothing in this path ever runs during play after that. */
 function tryOrientationLock(){
   try{
     if(screen.orientation && screen.orientation.lock){
@@ -1247,6 +1256,7 @@ function tryOrientationLock(){
     }
   }catch(e){}
 }
+let fsAttempt=0; // fullscreen attempts used for the current battle (reset in beginBattle)
 function lockLandscape(){
   try{
     if(!window.matchMedia || !matchMedia("(pointer:coarse)").matches) return;
@@ -1267,11 +1277,16 @@ function lockLandscape(){
     } else { tryOrientationLock(); }
   }catch(e){}
 }
+function tryLockOnce(){
+  if(fsAttempt>=2 || document.fullscreenElement) return;
+  fsAttempt++;
+  lockLandscape();
+}
 /* The online guest's battle starts from a network message, not a tap, so
    fullscreen is refused there. The first tap on the battle screen is a
-   real user gesture — use it to retry the fullscreen + landscape lock. */
+   real user gesture — use it for the single allowed retry, then stop. */
 document.addEventListener("pointerdown", ()=>{
-  if(document.body.classList.contains("playing") && !document.fullscreenElement) lockLandscape();
+  if(document.body.classList.contains("playing")) tryLockOnce();
 }, true);
 function unlockOrientation(){
   try{ if(screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); }catch(e){}
@@ -1281,7 +1296,11 @@ function showScreen(id){
   document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));
   $("#"+id).classList.add("active");
   document.body.classList.toggle("playing", id==="scr-battle");
-  if(id==="scr-battle") lockLandscape(); else unlockOrientation();
+  if(id==="scr-battle"){
+    /* Deferred: the battle screen switch and its first frame always
+       complete before any fullscreen/orientation call is made. */
+    setTimeout(()=>{ if(document.body.classList.contains("playing")) tryLockOnce(); }, 80);
+  } else unlockOrientation();
   window.scrollTo(0,0);
 }
 document.querySelectorAll("[data-back]").forEach(b=>b.addEventListener("click",()=>{ sfx.select(); showScreen("scr-title"); }));
@@ -1329,7 +1348,7 @@ segInit("#segBotCount", v=>botCount=v);
 segInit("#segBotLv", v=>botLv=v);
 
 function beginBattle(mode){
-  gameMode=mode; battleActive=true; resultsShown=false; endFrames=0;
+  gameMode=mode; battleActive=true; resultsShown=false; endFrames=0; fsAttempt=0;
   showScreen("scr-battle");
   $("#battleMode").textContent = mode==="solo" ? "ソロ乱闘" : (mode==="host" ? "オンライン（ホスト）" : "オンライン（ゲスト）");
   $("#netState").style.display = mode==="solo" ? "none":"inline-block";
@@ -1396,11 +1415,23 @@ $("#btnQuit").addEventListener("click",()=>{
 let lastTs=0, acc=0;
 function loop(ts){
   requestAnimationFrame(loop);
+  if(!isFinite(ts)) ts=performance.now();
   if(!lastTs) lastTs=ts;
-  let dt=ts-lastTs; lastTs=ts; if(dt>120) dt=120;
+  let dt=ts-lastTs; lastTs=ts;
+  if(!(dt>=0)) dt=0; else if(dt>120) dt=120;
   acc+=dt;
-  while(acc>=1000/60){ acc-=1000/60; tick(); }
-  if($("#scr-battle").classList.contains("active")) render();
+  /* Cap the catch-up work per frame and drop any leftover backlog: if a
+     slow device (or a busy moment right at battle start) ever makes a tick
+     cost more than a frame, an uncapped accumulator demands more ticks
+     every frame and the battle grinds to a halt — the spiral of death.
+     A single bad frame is also isolated so it can never stop the render. */
+  let steps=0;
+  while(acc>=1000/60 && steps<4){
+    acc-=1000/60; steps++;
+    try{ tick(); }catch(e){}
+  }
+  if(acc>=1000/60) acc=0;
+  if($("#scr-battle").classList.contains("active")){ try{ render(); }catch(e){} }
 }
 function tick(){
   if(!battleActive) return;
